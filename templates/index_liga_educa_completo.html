@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10243b">
+<title>Futbase 7-11 · Conector Liga Educa</title>
+<style>
+:root{--navy:#10243b;--blue:#1769aa;--blue2:#2385cf;--bg:#f2f5f8;--ink:#172536;--muted:#637386;--green:#18734b;--red:#b42318;--line:#dce4ec}
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(120deg,#10243b,#1769aa);color:#fff;padding:26px 18px}
+.wrap{max-width:1020px;margin:auto;padding:0 16px}h1{margin:0;font-size:25px}header p{margin:8px 0 0;color:#dce9f5}
+main{padding:22px 0 35px}.card{background:#fff;border-radius:16px;padding:21px;margin-bottom:17px;box-shadow:0 5px 20px #10243b12}
+h2{font-size:19px;margin:10px 0 13px}.muted{color:var(--muted);font-size:14px;line-height:1.5}
+label{display:block;font-weight:700;margin:13px 0 7px}input,select{width:100%;padding:14px;border:1px solid #ccd6e0;border-radius:9px;font-size:14px;background:#fff;color:var(--ink)}
+button{border:0;border-radius:9px;padding:13px 17px;background:var(--blue);color:#fff;font-weight:700;font-size:14px;cursor:pointer;margin:8px 7px 0 0}
+button:hover{background:var(--blue2)}button:disabled{opacity:.55;cursor:not-allowed}
+button.secondary{background:#e8eef4;color:var(--navy)}button.secondary:hover{background:#dce6ef}
+button.green{background:var(--green)}button.outline{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+.pill{display:inline-block;background:#e8f4ee;color:var(--green);border-radius:30px;padding:6px 10px;font-size:12px;font-weight:bold}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:11px;margin:15px 0}
+.info{background:#f5f8fb;border-radius:10px;padding:12px;min-width:0}.info small{display:block;color:#68798a;margin-bottom:5px}.info strong{font-size:15px;overflow-wrap:anywhere}
+.hidden{display:none!important}.error{color:var(--red)}.ok{color:var(--green);font-weight:700}
+.notice{padding:12px 14px;background:#eef6fc;border-left:4px solid var(--blue);border-radius:8px;margin:13px 0;font-size:13px;line-height:1.5}
+.warning{background:#fff8e8;border-left-color:#d99a17}.summary{background:#f5f8fb;border-radius:10px;padding:14px;line-height:1.6;font-size:15px}
+.round{border:1px solid var(--line);border-radius:12px;margin:12px 0;overflow:hidden}
+.round-head{padding:13px 15px;background:#f5f8fb;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.round-head strong{font-size:15px}.round-body{padding:5px 14px}
+.match{padding:12px 0;border-bottom:1px solid #edf1f5;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.match:last-child{border-bottom:0}.match-teams{font-weight:700}.match-meta{font-size:12px;color:var(--muted);margin-top:4px}
+.score{font-weight:700;white-space:nowrap;background:#eef3f8;padding:7px 9px;border-radius:8px}
+.empty{padding:13px;color:var(--muted);font-size:13px}
+.changes{padding:12px;border-radius:9px;background:#f5f8fb;margin:12px 0;font-size:14px;line-height:1.5}
+footer{text-align:center;color:#748293;font-size:12px;padding:12px}
+@media(max-width:600px){.card{padding:16px}h1{font-size:22px}.match{grid-template-columns:1fr}.score{justify-self:start}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>⚽ FUTBASE 7-11</h1><p>Conector privado · Liga Educa</p></div></header>
+<main class="wrap">
+<section class="card">
+  <span class="pill">FASE 1 · CONEXIÓN</span>
+  <h2>Conectar con mi competición</h2>
+  <p class="muted">Introduce la dirección del calendario de tu grupo. El servidor de Futbase comprobará la información pública disponible en Liga Educa.</p>
+  <label for="url">URL del calendario de Liga Educa</label>
+  <input id="url" type="url" autocomplete="url" value="https://www.educationleague.es/?id_lan=1&id_geo=8&id_spo=1&id_com_gro0=439&id_com_gro1=466&sea=2026&id_rac=1&id_age=77&id_com_sea=1832&id_com_sta=2259&id_sec=2">
+  <button id="inspect" type="button">ANALIZAR / ACTUALIZAR LIGA</button>
+  <div id="status" class="muted" role="status" aria-live="polite"></div>
+</section>
+
+<section id="results" class="card hidden">
+  <span class="pill">LECTURA DE LIGA EDUCA</span>
+  <h2 id="title">Competición detectada</h2>
+  <div class="grid" id="meta"></div>
+  <label for="team">Selecciona tu equipo</label>
+  <select id="team"><option value="">Selecciona un equipo...</option></select>
+  <button id="saveTeam" type="button" disabled>GUARDAR EQUIPO Y CONTINUAR →</button>
+  <div id="saveMsg" class="muted" aria-live="polite"></div>
+  <p id="counts" class="muted"></p>
+  <details><summary><strong>Ver todos los equipos detectados</strong></summary><ul id="teams"></ul></details>
+  <p id="note" class="muted"></p>
+</section>
+
+<section id="phase2" class="card hidden">
+  <span class="pill">FASE 2 · CALENDARIO Y SEGUIMIENTO</span>
+  <h2>Tu equipo está seleccionado</h2>
+  <div id="summary" class="summary"></div>
+  <div class="notice">Aquí se muestran las jornadas y los encuentros que el servidor haya podido extraer de Liga Educa. Comprueba los datos antes de guardarlos.</div>
+  <div class="grid" id="calendarStats"></div>
+  <h2>Calendario de la competición</h2>
+  <div id="rounds"></div>
+  <div id="changeReport" class="changes hidden"></div>
+  <button id="refresh" type="button">COMPROBAR CAMBIOS EN LIGA EDUCA</button>
+  <button id="saveCalendar" type="button" class="green">GUARDAR CALENDARIO EN ESTE NAVEGADOR</button>
+  <button id="changeTeam" type="button" class="secondary">CAMBIAR DE EQUIPO</button>
+  <div id="phaseMsg" class="muted" aria-live="polite"></div>
+  <div class="notice warning"><strong>Importante:</strong> este prototipo guarda la selección y la copia del calendario en este navegador. Para enviar partidos directamente a Futbase y sincronizarlos con su base de datos hace falta conectar este proyecto con un endpoint seguro del servidor de Futbase. Esta página no escribe todavía en la aplicación Futbase.</div>
+</section>
+<footer>Futbase 7-11 · Conector de pruebas. No introduzcas contraseñas ni datos privados de Liga Educa.</footer>
+</main>
+<script>
+'use strict';
+const KEY='futbase711_seleccion';
+const CAL_KEY='futbase711_calendario';
+let lastData=null, currentSelection=null, pendingCalendar=null;
+
+const $=id=>document.getElementById(id);
+function safeText(value){return value===null||value===undefined?'':String(value)}
+function escapeHtml(value){return safeText(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function setMessage(id,message,type='muted'){const el=$(id);el.className=type;el.textContent=message}
+function parseDate(value){if(!value)return '';const d=new Date(value);return Number.isNaN(d.getTime())?safeText(value):d.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric'})}
+function formatDateTime(value){if(!value)return '';const d=new Date(value);return Number.isNaN(d.getTime())?safeText(value):d.toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})}
+function getMatches(round){
+  if(Array.isArray(round.matches))return round.matches;
+  if(Array.isArray(round.fixtures))return round.fixtures;
+  if(Array.isArray(round.games))return round.games;
+  if(Array.isArray(round.partidos))return round.partidos;
+  return [];
+}
+function teamName(match,side){
+  const value=match[side]??match[side+'_team']??match[side+'Team']??'';
+  if(typeof value==='object'&&value!==null)return value.name||value.team_name||'';
+  return value;
+}
+function matchLabel(match){
+  const home=teamName(match,'home')||match.local||match.home_name||'Equipo local';
+  const away=teamName(match,'away')||match.visitante||match.away_name||'Equipo visitante';
+  return {home:safeText(home),away:safeText(away)};
+}
+function normaliseRounds(data){return Array.isArray(data.rounds)?data.rounds:[]}
+function renderMeta(data){
+  const labels={sea:'Temporada (código)',id_age:'Categoría (código)',id_com_gro0:'Competición (código)',id_com_gro1:'Grupo (código)',id_com_sea:'Temporada liga (código)',id_com_sta:'Estado (código)'};
+  $('meta').innerHTML=Object.entries(labels).filter(([key])=>data.params&&data.params[key]).map(([key,label])=>`<div class="info"><small>${escapeHtml(label)}</small><strong>${escapeHtml(data.params[key])}</strong></div>`).join('');
+}
+function renderResults(data){
+  $('title').textContent=data.heading||data.title||'Competición detectada';
+  renderMeta(data);
+  const select=$('team');select.innerHTML='<option value="">Selecciona un equipo...</option>';
+  (data.teams||[]).forEach(item=>{
+    const name=typeof item==='string'?item:item.name;
+    if(!name)return;const option=document.createElement('option');option.value=name;option.textContent=name;select.appendChild(option);
+  });
+  $('counts').textContent=`${data.team_count??(data.teams||[]).length} equipos · ${data.round_count??normaliseRounds(data).length} jornadas`;
+  $('teams').innerHTML=(data.teams||[]).map(item=>`<li>${escapeHtml(typeof item==='string'?item:item.name)}</li>`).join('');
+  $('note').textContent=data.note||'';
+  $('results').classList.remove('hidden');
+  $('saveTeam').disabled=true;
+}
+async function postJson(path,payload){
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});
+  let result;try{result=await response.json()}catch(_){throw new Error('El servidor no ha devuelto una respuesta JSON válida.')}
+  if(!response.ok||result.ok===false)throw new Error(result.error||`Error del servidor (${response.status})`);
+  return result;
+}
+async function inspectLeague(){
+  const button=$('inspect');button.disabled=true;setMessage('status','Consultando Liga Educa…');
+  try{
+    const url=$('url').value.trim();if(!url)throw new Error('Pega primero la dirección del calendario.');
+    const result=await postJson('/api/inspect',{url});
+    if(!result.data)throw new Error('La respuesta no contiene los datos de la competición.');
+    lastData=result.data;renderResults(lastData);setMessage('status','✔ Conexión correcta. Selecciona tu equipo para continuar.','ok');
+  }catch(error){setMessage('status','No se pudo completar la consulta: '+error.message,'error')}
+  finally{button.disabled=false}
+}
+function teamChanged(){ $('saveTeam').disabled=!$('team').value;setMessage('saveMsg',''); }
+function selectedTeamMatches(match,team){
+  const names=matchLabel(match);return names.home.toLocaleLowerCase()===team.toLocaleLowerCase()||names.away.toLocaleLowerCase()===team.toLocaleLowerCase();
+}
+function renderCalendar(data,selection){
+  const rounds=normaliseRounds(data),team=selection.team;
+  $('calendarStats').innerHTML=[
+    ['Jornadas detectadas',rounds.length||data.round_count||0],
+    ['Equipos detectados',data.team_count||(data.teams||[]).length||0],
+    ['Partidos de tu equipo',rounds.reduce((n,r)=>n+getMatches(r).filter(m=>selectedTeamMatches(m,team)).length,0)]
+  ].map(([label,value])=>`<div class="info"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`).join('');
+  if(!rounds.length){$('rounds').innerHTML='<div class="empty">La conexión ha detectado la competición, pero la respuesta actual del servidor no incluye el detalle de las jornadas ni sus partidos. El servidor debe extraer esos datos para que aparezcan aquí.</div>';return}
+  $('rounds').innerHTML=rounds.map((round,index)=>{
+    const number=round.number??round.jornada??(index+1),date=round.date??round.fecha??'Fecha pendiente';
+    const matches=getMatches(round);
+    const own=matches.filter(m=>selectedTeamMatches(m,team));
+    const rows=(own.length?own:matches).map(match=>{
+      const names=matchLabel(match),dateTime=match.datetime??match.date_time??match.kickoff??match.fecha_hora??match.date??'';
+      const venue=match.venue??match.field??match.campo??'';
+      const score=match.score??match.result??(match.home_score!==undefined&&match.away_score!==undefined?`${match.home_score} - ${match.away_score}`:'');
+      const status=match.status??match.estado??'';
+      return `<div class="match"><div><div class="match-teams">${escapeHtml(names.home)} <span class="muted">vs</span> ${escapeHtml(names.away)}</div><div class="match-meta">${escapeHtml(formatDateTime(dateTime)||parseDate(date)||'')}${venue?' · '+escapeHtml(venue):''}${status?' · '+escapeHtml(status):''}</div></div>${score?`<div class="score">${escapeHtml(score)}</div>`:''}</div>`;
+    }).join('');
+    const content=matches.length?(own.length?rows:rows):'<div class="empty">La jornada está detectada, pero el servidor no ha devuelto los encuentros de esta jornada.</div>';
+    return `<article class="round"><div class="round-head"><strong>Jornada ${escapeHtml(number)}</strong><span class="muted">${escapeHtml(parseDate(date)||date)}</span></div><div class="round-body">${content}</div></article>`;
+  }).join('');
+}
+function showPhase2(selection,data){
+  currentSelection=selection;pendingCalendar=data||null;
+  $('summary').innerHTML=`<strong>${escapeHtml(selection.team)}</strong><br>${escapeHtml(selection.heading||'Liga Educa')}<br><span class="muted">${escapeHtml(selection.team_count??'?')} equipos · ${escapeHtml(selection.round_count??'?')} jornadas · selección guardada ${escapeHtml(formatDateTime(selection.savedAt))}</span>`;
+  $('phase2').classList.remove('hidden');renderCalendar(data||{},selection);
+}
+function saveTeam(){
+  const team=$('team').value;if(!team||!lastData)return;
+  const selection={url:$('url').value.trim(),team,heading:lastData.heading||lastData.title||'',params:lastData.params||{},team_count:lastData.team_count??(lastData.teams||[]).length,round_count:lastData.round_count??normaliseRounds(lastData).length,savedAt:Date.now()};
+  try{localStorage.setItem(KEY,JSON.stringify(selection));localStorage.setItem(CAL_KEY,JSON.stringify(lastData))}
+  catch(_){setMessage('saveMsg','El navegador no permite guardar los datos localmente. Revisa el espacio disponible.','error');return}
+  $('phase2').scrollIntoView({behavior:'smooth',block:'start'});
+  showPhase2(selection,lastData);setMessage('phaseMsg','✔ Equipo y datos recibidos guardados en este navegador.','ok');setMessage('saveMsg','✔ Equipo guardado. Se ha abierto la fase 2.','ok');
+}
+async function refreshLeague(){
+  const button=$('refresh');button.disabled=true;setMessage('phaseMsg','Comprobando de nuevo la información publicada…');
+  try{
+    const result=await postJson('/api/inspect',{url:currentSelection.url});
+    if(!result.data)throw new Error('El servidor no ha devuelto datos de competición.');
+    const fresh=result.data;const old=JSON.parse(localStorage.getItem(CAL_KEY)||'null');
+    const oldRounds=normaliseRounds(old||{}),newRounds=normaliseRounds(fresh);
+    const oldCount=oldRounds.reduce((n,r)=>n+getMatches(r).length,0),newCount=newRounds.reduce((n,r)=>n+getMatches(r).length,0);
+    const changed=JSON.stringify(oldRounds)!==JSON.stringify(newRounds);
+    pendingCalendar=fresh;lastData=fresh;renderCalendar(fresh,currentSelection);
+    $('changeReport').classList.remove('hidden');
+    $('changeReport').textContent=changed?`Se han detectado diferencias en los datos recibidos. Jornadas: ${oldRounds.length} → ${newRounds.length}. Encuentros detectados: ${oldCount} → ${newCount}. Revisa el calendario y pulsa «Guardar calendario» si quieres conservar esta nueva copia.`:'No se aprecian cambios en las jornadas respecto a la última copia guardada.';
+    setMessage('phaseMsg','Comprobación terminada. La nueva lectura aún no se ha guardado.','ok');
+  }catch(error){setMessage('phaseMsg','No se pudo actualizar: '+error.message,'error')}
+  finally{button.disabled=false}
+}
+function saveCalendar(){
+  if(!pendingCalendar||!currentSelection){setMessage('phaseMsg','No hay datos nuevos para guardar.','error');return}
+  try{localStorage.setItem(CAL_KEY,JSON.stringify(pendingCalendar));currentSelection.savedAt=Date.now();localStorage.setItem(KEY,JSON.stringify(currentSelection));showPhase2(currentSelection,pendingCalendar);setMessage('phaseMsg','✔ Calendario actualizado y guardado en este navegador.','ok')}
+  catch(_){setMessage('phaseMsg','No se pudieron guardar los datos en el navegador.','error')}
+}
+function changeTeam(){
+  if(!confirm('¿Quieres borrar la selección guardada en este navegador y elegir otro equipo?'))return;
+  localStorage.removeItem(KEY);localStorage.removeItem(CAL_KEY);currentSelection=null;pendingCalendar=null;
+  $('phase2').classList.add('hidden');$('results').classList.remove('hidden');$('team').value='';$('saveTeam').disabled=true;
+  window.scrollTo({top:0,behavior:'smooth'});setMessage('status','Selecciona otro equipo de la competición.','muted');
+}
+$('inspect').addEventListener('click',inspectLeague);
+$('team').addEventListener('change',teamChanged);
+$('saveTeam').addEventListener('click',saveTeam);
+$('refresh').addEventListener('click',refreshLeague);
+$('saveCalendar').addEventListener('click',saveCalendar);
+$('changeTeam').addEventListener('click',changeTeam);
+
+(function restore(){
+  try{
+    const selection=JSON.parse(localStorage.getItem(KEY)||'null');
+    const calendar=JSON.parse(localStorage.getItem(CAL_KEY)||'null');
+    if(selection&&selection.team){
+      $('url').value=selection.url||$('url').value;
+      showPhase2(selection,calendar||{});
+      setMessage('status','Se ha recuperado la selección guardada en este navegador.','ok');
+    }
+  }catch(_){setMessage('status','No se pudo recuperar la selección anterior. Puedes volver a analizar la URL.','error')}
+})();
+</script>
+</body>
+</html>
