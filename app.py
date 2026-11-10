@@ -96,18 +96,29 @@ def extract_competition(url, soup):
         for pair_index in range(0, len(current_anchors) - 1, 2):
             first = current_anchors[pair_index]
             second = current_anchors[pair_index + 1]
+
+            # En la página real, día/hora/estado aparecen justo ANTES
+            # del enlace del equipo local; el marcador queda entre ambos equipos.
+            before_home = " ".join(lines[max(start, first[0] - 3):first[0]])
             between = " ".join(lines[first[0] + 1:second[0]])
-            time_match = re.search(r"\b(\d{1,2}:\d{2})\b", between)
+
+            time_match = re.search(r"\b(\d{1,2}:\d{2})\b", before_home)
+            day_match = re.search(
+                r"\b(Lun|Mar|Mié|Mie|Jue|Vie|Sáb|Sab|Dom)\s+\d{1,2}\b",
+                before_home, re.I
+            )
             score_match = re.search(r"\b(\d{1,2})\s*-\s*(\d{1,2})\b", between)
             status_match = re.search(
                 r"\b(Finalizado|Suspendido|Aplazado|En juego|En directo|Por jugar)\b",
-                between, re.I
+                before_home, re.I
             )
+
             matches.append({
                 "home": first[1],
                 "away": second[1],
                 "home_url": first[2],
                 "away_url": second[2],
+                "day_label": day_match.group(0) if day_match else "",
                 "time": time_match.group(1) if time_match else "",
                 "score": (
                     f"{score_match.group(1)} - {score_match.group(2)}"
@@ -118,11 +129,14 @@ def extract_competition(url, soup):
             })
 
         # Detecta el equipo que descansa, si la página lo publica.
-        rest_line = next(
-            (line for line in lines[start:end] if line.lower().startswith("descansa:")),
-            ""
-        )
-        resting = rest_line.split(":", 1)[1].strip() if ":" in rest_line else ""
+        section_lines = lines[start:end]
+        resting = ""
+        for line_index, line in enumerate(section_lines):
+            if line.lower().startswith("descansa:"):
+                resting = line.split(":", 1)[1].strip()
+                if not resting and line_index + 1 < len(section_lines):
+                    resting = section_lines[line_index + 1]
+                break
 
         rounds.append({
             "number": number,
