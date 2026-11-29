@@ -1,35 +1,44 @@
-from flask import Flask, render_template, request, jsonify
-from urllib.parse import urlparse, parse_qs
-from datetime import datetime
+import os
+import hmac
 import re
+from datetime import datetime, timezone
+from urllib.parse import urlparse, parse_qs
+
 import requests
 from bs4 import BeautifulSoup
+from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 ALLOWED_HOSTS = {"www.educationleague.es", "educationleague.es"}
-USER_AGENT = "Mozilla/5.0 (compatible; FutbaseImporter/0.2)"
+USER_AGENT = "Mozilla/5.0 (compatible; FutbaseImporter/1.0)"
+TIMEOUT = (10, 35)
 
 
 def clean_text(value):
     return re.sub(r"\s+", " ", value or "").strip()
 
 
-def fetch_league_page(url):
+def validate_league_url(url):
     parsed = urlparse((url or "").strip())
     if parsed.scheme not in ("http", "https") or parsed.hostname not in ALLOWED_HOSTS:
-        raise ValueError("Introduce una URL válida de www.educationleague.es.")
+        raise ValueError("La URL debe pertenecer a www.educationleague.es.")
+    return parsed
 
-    # No seguir redirecciones a otros dominios.
+
+def fetch_league_page(url):
+    parsed = validate_league_url(url)
     response = requests.get(
-        url, timeout=30, headers={"User-Agent": USER_AGENT}, allow_redirects=False
+        url, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT},
+        allow_redirects=False
     )
     if response.is_redirect:
-        destination = urlparse(response.headers.get("Location", ""))
-        if destination.hostname not in ALLOWED_HOSTS:
+        target = requests.compat.urljoin(url, response.headers.get("Location", ""))
+        target_parsed = urlparse(target)
+        if target_parsed.hostname not in ALLOWED_HOSTS:
             raise ValueError("Liga Educa ha redirigido a un dominio no permitido.")
         response = requests.get(
-            requests.compat.urljoin(url, response.headers["Location"]),
-            timeout=30, headers={"User-Agent": USER_AGENT}, allow_redirects=False
+            target, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT},
+            allow_redirects=False
         )
     response.raise_for_status()
     return parsed, BeautifulSoup(response.text, "html.parser")
@@ -38,46 +47,35 @@ def fetch_league_page(url):
 def extract_competition(url, soup):
     params = parse_qs(urlparse(url).query)
     ids = {key: values[0] for key, values in params.items() if values}
-
-    lines = [clean_text(line) for line in soup.get_text("\n").splitlines()]
-    lines = [line for line in lines if line]
+    lines = [clean_text(x) for x in soup.get_text("\\n").splitlines()]
+    lines = [x for x in lines if x]
     heading = soup.find(["h1", "h2"])
 
-    # Los enlaces de equipo de Liga Educa incluyen id_tea_sea o id_clu.
-    team_links = []
-    seen = set()
-    for link in soup.find_all("a", href=True):
-        name = clean_text(link.get_text(" ", strip=True))
-        href = link.get("href", "")
-        if not name or not re.search(r"(?:id_tea_sea|id_clu)=", href):
-            continue
-        key = name.casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        team_links.append({
-            "name": name,
-            "profile_url": requests.compat.urljoin(url, href)
-        })
-
-    # Construimos un índice de las líneas que corresponden a enlaces de equipo.
-    anchor_lines = []
-    cursor = 0
+    teams, anchor_lines, seen = [], [], set()
     for link in soup.find_all("a", href=True):
         href = link.get("href", "")
-        name = clean_text(link.get_text(" ", strip=True))
-        if not name or not re.search(r"(?:id_tea_sea|id_clu)=", href):
+        if not re.search(r"(?:id_tea_sea|id_clu)=", href):
             continue
+        name = clean_text(link.get_text(" ", strip=True))
+        if not name:
+            continue
+        profile_url = requests.compat.urljoin(url, href)
+        image = link.find("img")
+        crest_url = ""
+        if image:
+            crest_url = image.get("data-src") or image.get("src") or ""
+            if crest_url:
+                crest_url = requests.compat.urljoin(url, crest_url)
+        if name.casefold() not in seen:
+            seen.add(name.casefold())
+            teams.append({"name": name, "profile_url": profile_url, "crest_url": crest_url})
         try:
-            line_index = lines.index(name, cursor)
+            line_index = lines.index(name)
         except ValueError:
-            try:
-                line_index = lines.index(name)
-            except ValueError:
-                continue
-        anchor_lines.append((line_index, name, requests.compat.urljoin(url, href)))
-        cursor = line_index + 1
+            continue
+        anchor_lines.append((line_index, name, profile_url))
 
+    # Evita emparejar enlaces repetidos del mismo equipo por orden de aparición.
     round_positions = []
     for index, line in enumerate(lines):
         match = re.search(r"Jornada\s+(\d+)\s*\(([^)]+)\)", line, re.I)
@@ -87,84 +85,87 @@ def extract_competition(url, soup):
     rounds = []
     for pos, (start, number, date_label) in enumerate(round_positions):
         end = round_positions[pos + 1][0] if pos + 1 < len(round_positions) else len(lines)
-        current_anchors = [
-            item for item in anchor_lines if start < item[0] < end
-        ]
+        anchors = [a for a in anchor_lines if start < a[0] < end]
         matches = []
-        # En el calendario de Liga Educa, los equipos de cada encuentro aparecen
-        # como dos enlaces consecutivos. El texto entre ellos contiene hora/estado/resultado.
-        for pair_index in range(0, len(current_anchors) - 1, 2):
-            first = current_anchors[pair_index]
-            second = current_anchors[pair_index + 1]
-
-            # En la página real, día/hora/estado aparecen justo ANTES
-            # del enlace del equipo local; el marcador queda entre ambos equipos.
-            before_home = " ".join(lines[max(start, first[0] - 3):first[0]])
-            between = " ".join(lines[first[0] + 1:second[0]])
-
-            time_match = re.search(r"\b(\d{1,2}:\d{2})\b", before_home)
-            day_match = re.search(
-                r"\b(Lun|Mar|Mié|Mie|Jue|Vie|Sáb|Sab|Dom)\s+\d{1,2}\b",
-                before_home, re.I
-            )
-            score_match = re.search(r"\b(\d{1,2})\s*-\s*(\d{1,2})\b", between)
-            status_match = re.search(
-                r"\b(Finalizado|Suspendido|Aplazado|En juego|En directo|Por jugar)\b",
-                before_home, re.I
-            )
-
+        for i in range(0, len(anchors) - 1, 2):
+            home, away = anchors[i], anchors[i + 1]
+            before = " ".join(lines[max(start, home[0] - 4):home[0]])
+            between = " ".join(lines[home[0] + 1:away[0]])
+            tm = re.search(r"\b(\d{1,2}:\d{2})\b", before)
+            day = re.search(r"\b(Lun|Mar|Mié|Mie|Jue|Vie|Sáb|Sab|Dom)\s+\d{1,2}\b", before, re.I)
+            score = re.search(r"\b(\d{1,2})\s*[-:]\s*(\d{1,2})\b", between)
+            status = re.search(r"\b(Finalizado|Suspendido|Aplazado|En juego|En directo|Por jugar)\b", before, re.I)
             matches.append({
-                "home": first[1],
-                "away": second[1],
-                "home_url": first[2],
-                "away_url": second[2],
-                "day_label": day_match.group(0) if day_match else "",
-                "time": time_match.group(1) if time_match else "",
-                "score": (
-                    f"{score_match.group(1)} - {score_match.group(2)}"
-                    if score_match else ""
-                ),
-                "status": status_match.group(1) if status_match else "",
+                "home": home[1], "away": away[1],
+                "home_url": home[2], "away_url": away[2],
+                "day_label": day.group(0) if day else "",
+                "time": tm.group(1) if tm else "",
+                "score": f"{score.group(1)} - {score.group(2)}" if score else "",
+                "status": status.group(1) if status else "",
                 "date": date_label
             })
-
-        # Detecta el equipo que descansa, si la página lo publica.
-        section_lines = lines[start:end]
+        section = lines[start:end]
         resting = ""
-        for line_index, line in enumerate(section_lines):
+        for j, line in enumerate(section):
             if line.lower().startswith("descansa:"):
                 resting = line.split(":", 1)[1].strip()
-                if not resting and line_index + 1 < len(section_lines):
-                    resting = section_lines[line_index + 1]
+                if not resting and j + 1 < len(section):
+                    resting = section[j + 1]
                 break
+        rounds.append({"number": number, "date": date_label, "matches": matches, "resting_team": resting})
 
-        rounds.append({
-            "number": number,
-            "date": date_label,
-            "matches": matches,
-            "resting_team": resting
-        })
-
-    title = soup.title.get_text(" ", strip=True) if soup.title else "Liga Educa"
     return {
-        "title": title,
+        "source": "liga_educa",
+        "title": soup.title.get_text(" ", strip=True) if soup.title else "Liga Educa",
         "heading": clean_text(heading.get_text(" ", strip=True)) if heading else "",
         "params": ids,
-        "teams": team_links,
+        "teams": teams,
         "rounds": rounds,
-        "team_count": len(team_links),
+        "team_count": len(teams),
         "round_count": len(rounds),
-        "fetched_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
-        "note": (
-            "Datos leídos de la página pública de Liga Educa. "
-            "Comprueba los encuentros y resultados antes de incorporarlos a Futbase."
-        )
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
 def inspect_league(url):
-    parsed, soup = fetch_league_page(url)
+    _, soup = fetch_league_page(url)
     return extract_competition(url, soup)
+
+
+def perform_sync():
+    """Fetch Liga Educa and forward only competition data to Futbase's private API."""
+    league_url = os.getenv("FUTBASE_LEAGUE_URL", "").strip()
+    sync_url = os.getenv("FUTBASE_SYNC_URL", "").strip()
+    token = os.getenv("FUTBASE_SYNC_TOKEN", "").strip()
+    if not league_url:
+        raise RuntimeError("Falta configurar FUTBASE_LEAGUE_URL en Render.")
+    if not sync_url:
+        raise RuntimeError("Falta configurar FUTBASE_SYNC_URL: endpoint receptor de Futbase.")
+    if not token:
+        raise RuntimeError("Falta configurar FUTBASE_SYNC_TOKEN en ambos servidores.")
+    data = inspect_league(league_url)
+    payload = {
+        "source": "liga_educa",
+        "competition_params": data["params"],
+        "teams": data["teams"],
+        "rounds": data["rounds"],
+        "fetched_at": data["fetched_at"],
+    }
+    response = requests.post(
+        sync_url, json=payload, timeout=TIMEOUT,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    )
+    response.raise_for_status()
+    try:
+        receiver = response.json()
+    except ValueError:
+        receiver = {"response": response.text[:500]}
+    return {
+        "ok": True, "fetched_at": data["fetched_at"],
+        "teams": data["team_count"], "rounds": data["round_count"],
+        "matches": sum(len(r["matches"]) for r in data["rounds"]),
+        "receiver": receiver
+    }
 
 
 @app.get("/")
@@ -179,17 +180,37 @@ def health():
 
 @app.post("/api/inspect")
 def api_inspect():
-    data = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True) or {}
     try:
-        result = inspect_league(data.get("url", ""))
-        return jsonify({"ok": True, "data": result})
+        return jsonify({"ok": True, "data": inspect_league(body.get("url", ""))})
     except requests.Timeout:
-        return jsonify({"ok": False, "error": "Liga Educa ha tardado demasiado en responder. Inténtalo de nuevo."}), 504
-    except requests.RequestException as error:
-        return jsonify({"ok": False, "error": f"No se pudo consultar Liga Educa: {error}"}), 502
+        return jsonify({"ok": False, "error": "Liga Educa ha tardado demasiado en responder."}), 504
+    except requests.RequestException:
+        app.logger.exception("Error consultando Liga Educa")
+        return jsonify({"ok": False, "error": "No se pudo consultar Liga Educa."}), 502
     except Exception as error:
         return jsonify({"ok": False, "error": str(error)}), 400
 
 
+@app.post("/api/cron-sync")
+def cron_sync():
+    # Render Cron Job debe enviar: X-Cron-Secret: <CRON_SECRET>
+    expected = os.getenv("CRON_SECRET", "")
+    supplied = request.headers.get("X-Cron-Secret", "")
+    if not expected or not supplied or not hmac.compare_digest(expected, supplied):
+        return jsonify({"ok": False, "error": "No autorizado."}), 401
+    try:
+        return jsonify(perform_sync())
+    except requests.Timeout:
+        app.logger.exception("Timeout durante sincronización automática")
+        return jsonify({"ok": False, "error": "Timeout durante la sincronización."}), 504
+    except requests.RequestException:
+        app.logger.exception("Fallo al enviar datos a Futbase")
+        return jsonify({"ok": False, "error": "No se pudo completar la sincronización con Futbase."}), 502
+    except Exception as error:
+        app.logger.exception("Fallo durante sincronización automática")
+        return jsonify({"ok": False, "error": str(error)}), 500
+
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")))
